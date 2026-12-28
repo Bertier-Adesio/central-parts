@@ -5,10 +5,31 @@
 // Validité : les 10 offres du distributeur ORG-0110 (7 jours) ont expiré le 6 novembre, celles du fabricant ORG-0111
 // (14 jours) sont en ligne jusqu'au 14 novembre ; états fixés, indépendants de l'horloge.
 //
-// Jetons simulés : DEMO-ADMIN (administrateur), DEMO-OTHER (compte connecté, pas administrateur) ; tout autre
+// Jetons simulés : DEMO-ADMIN (administrateur), DEMO-READER et DEMO-READER-PRICES (lecteurs, prix masqués ou visibles,
+// ADR 0036 ; mêmes champs retirés que app.reader_filter, migration 20261228000045), DEMO-OTHER (compte connecté, pas administrateur) ; tout autre
 // jeton est expiré (401).
 
 export const ADMIN_EMAIL = 'admin@example.test';
+export const READER_EMAIL = 'lecteur@example.test';
+
+// Listes tenues à l'identique de app.reader_filter.
+const HIDDEN = new Set(['buyer_company', 'buyer_vat', 'buyer_name', 'buyer_email', 'buyer_phone', 'delivery', 'billing', 'transport',
+  'company', 'vat_number', 'vat_checked', 'client', 'customer_reference', 'payment_ref', 'credit_used_by',
+  'contact', 'email', 'phone', 'wechat', 'wecom', 'openid', 'registered_by', 'profile_editor',
+  'message', 'notes', 'note', 'admin_note', 'buyer_note', 'reason', 'reject_reason', 'rejected_reason', 'labs', 'error',
+  'by', 'decided_by', 'validated_by', 'updated_by', 'public_page_by', 'consent_by', 'token_hash']);
+const PRICES = new Set(['unit_price', 'new_unit_price', 'supplier_unit_price', 'unit_price_eur', 'net', 'price', 'target_price',
+  'margin', 'amount_ht', 'amount_ttc', 'revenue_usd']);
+export function readerFilter(j, prices) {
+  if (Array.isArray(j)) return j.map((e) => readerFilter(e, prices));
+  if (!j || typeof j !== 'object') return j;
+  const r = {};
+  for (const [k, v] of Object.entries(j)) {
+    if (HIDDEN.has(k) || (!prices && (PRICES.has(k) || (k === 'total' && 'unit_price' in j)))) continue;
+    r[k] = (['contacts', 'identities'].includes(k) && Array.isArray(v)) || (!prices && k === 'breaks') ? [] : readerFilter(v, prices);
+  }
+  return r;
+}
 
 const day = (d, h = 9, m = 0) => new Date(Date.UTC(2026, 9, d, h, m)).toISOString();
 
@@ -226,10 +247,17 @@ export function createMock() {
       return [200, { ok: true }];
     }
     if (token === 'DEMO-OTHER') return [403, { error: 'forbidden' }];
+    if (token === 'DEMO-READER' || token === 'DEMO-READER-PRICES') {
+      const prices = token === 'DEMO-READER-PRICES';
+      if (method !== 'GET') return [403, { error: 'read_only' }];
+      if (path === '/me') return [200, { email: READER_EMAIL, display_name: 'Lecteur (démo)', role: 'reader', see_prices: prices }];
+      const [status, data] = handle(method, path, query, body, 'DEMO-ADMIN');
+      return [status, readerFilter(data, prices)];
+    }
     if (token !== 'DEMO-ADMIN') return [401, { error: 'session_expired' }];
 
     if (method === 'GET') {
-      if (path === '/me') return [200, { email: ADMIN_EMAIL, display_name: 'Administrateur (démo)' }];
+      if (path === '/me') return [200, { email: ADMIN_EMAIL, display_name: 'Administrateur (démo)', role: 'admin', see_prices: true }];
       if (path === '/suppliers') {
         const s = query.get('status');
         const counts = {};

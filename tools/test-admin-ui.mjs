@@ -1,7 +1,7 @@
 // Parcours du back office (site/admin/) dans Chromium, avec la fonction « admin » simulée (tools/admin-mock.mjs) :
 // connexion, accès refusé à un non-administrateur, fiches Chine continentale (18 caractères) et Hong Kong
 // (15 caractères), refus sans motif impossible, approbation, refus motivé, remise en attente, journal d'audit,
-// stocks en lecture seule (1 812 références, paliers propres à chaque référence), affichage à 390 px.
+// lecteur sans aucune action ni donnée masquée (ADR 0036), stocks en lecture seule (1 812 références, paliers propres à chaque référence), affichage à 390 px.
 // Usage : (cd site && python3 -m http.server 8765) & node tools/test-admin-ui.mjs
 import { createMock, ADMIN_EMAIL } from './admin-mock.mjs';
 const pw = await import(process.env.PLAYWRIGHT || 'playwright');
@@ -658,6 +658,64 @@ mock = createMock();
   await c.waitForSelector('#v-login:not([hidden])');
   ok(await c.evaluate(() => localStorage.getItem('cp-admin-session')) === null, 'onglets : jeton expiré effacé du stockage');
   await ctx.close();
+}
+// 13. Lecteur (ADR 0036) : tous les onglets se lisent, aucune action visible, acheteurs et coordonnées masqués.
+for (const [token, prices, width] of [['DEMO-READER', false, 1280], ['DEMO-READER-PRICES', true, 1280], ['DEMO-READER-PRICES', true, 390]]) {
+  mock = createMock();
+  const label = `lecteur ${prices ? 'avec' : 'sans'} prix, ${width} px : `;
+  const { page: p, errors: errs } = await open({ width, height: 900 });
+  await p.goto(`${BASE}/admin/#access_token=${token}&expires_in=3600`);
+  await p.waitForSelector('#v-app:not([hidden])');
+  await p.waitForSelector('#dash-expired li');
+  ok(await p.isVisible('#ro-note'), label + 'bandeau « Lecture seule »');
+  // Boutons permis : onglets, filtres, listes, navigation. Tout autre bouton visible est une action oubliée.
+  const actions = () => p.$$eval('#v-app button, #v-app form, #v-app input, #v-app textarea, #v-app select, #v-app summary', (els) => els
+    .filter((e) => e.checkVisibility() && !e.closest('.tabs, .seg, .rows, #lot-form, .pager, .dash, details.hist') && e.id !== 'back' && e.dataset.pf !== 'mopen')
+    .map((e) => e.id || e.textContent.trim().slice(0, 40)));
+  let seen = '';
+  const visit = async (what) => {
+    const left = await actions();
+    ok(!left.length, label + what + ' sans action (' + left.join(' | ') + ')');
+    seen += norm(await p.innerText('#v-app')) + '\n';
+  };
+  await visit('accueil');
+  await p.click('#tab-sup');
+  await p.click('#filters button[data-s=""]');
+  for (const org of ['ORG-0110', 'ORG-0112', 'ORG-0109', 'ORG-0107']) {
+    if (await p.isVisible('#back')) await p.click('#back');
+    await p.click(`#sup-list button[data-org="${org}"]`);
+    await p.waitForFunction((o) => document.getElementById('sup-detail').dataset.org === o && document.querySelector('#pf-view') && document.querySelector('#d-sg-piece'), org);
+    await visit('fiche ' + org);
+  }
+  await p.click('#tab-req');
+  await p.click('#req-filters button[data-r=""]');
+  await p.waitForSelector('#vol-list li');
+  await p.waitForFunction(() => document.querySelectorAll('#src-list li').length > 0);
+  await visit('demandes');
+  await p.click('#tab-mfr');
+  if (await p.$('#mfr-list button[data-mfr]')) { await p.click('#mfr-list button[data-mfr]'); await p.waitForSelector('#mf-view'); }
+  await visit('fabricants');
+  await p.click('#tab-stock');
+  await p.waitForSelector('#lot-list tr');
+  await visit('stocks');
+  // Coordonnées et acheteurs des données simulées : aucune trace à l'écran.
+  const admin = (path) => mock.handle('GET', path, new URLSearchParams('status='), {}, 'DEMO-ADMIN')[1];
+  const reqs = admin('/requests').rows, src = admin('/sourcing').rows;
+  const secrets = [...reqs.flatMap((r) => [r.buyer_company, r.buyer_name, r.buyer_email, r.buyer_vat, r.delivery]), ...src.flatMap((r) => [r.company, r.contact, r.email]),
+    'oFICTIF', '王经理', '李先生', 'tan@exemple.test', 'lim_fictif', '+65 0000 0000', '营业执照不清晰', ADMIN_EMAIL].filter(Boolean);
+  const leaks = secrets.filter((s) => seen.includes(s));
+  ok(reqs.length && src.length && !leaks.length, label + 'acheteurs, contacts et motifs masqués (' + leaks.join(' | ') + ')');
+  ok(/undefined|NaN|\[object/.test(seen) === false, label + 'aucun champ vide mal affiché');
+  const priced = /\d (USD|CNH|EUR)\b/.test(seen);
+  ok(priced === prices, label + (prices ? 'prix visibles' : 'aucun prix affiché'));
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label + 'pas de défilement horizontal');
+  ok(mock.state.calls.every((c) => c.startsWith('GET ')), label + 'aucune écriture demandée');
+  // Écriture forcée depuis la page : refusée, sans éjecter le lecteur.
+  await p.evaluate(() => { document.querySelector('#stock-sum button[data-remind]').click(); });
+  await p.waitForSelector('#msg.err');
+  ok((await p.textContent('#msg')).includes('lecture seule') && await p.isVisible('#v-app') && !mock.state.notified.length, label + 'écriture refusée par le serveur');
+  ok(!errs.length, label + 'aucune erreur console (' + errs.join(' | ') + ')');
+  await p.close();
 }
 await browser.close();
 

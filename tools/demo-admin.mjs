@@ -44,6 +44,8 @@ createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log(`Démonstration du back office (API simulée, données fictives) :
   Administrateur connecté   ${BASE}/admin/#access_token=DEMO-ADMIN&expires_in=3600
+  Lecteur, prix visibles     ${BASE}/admin/#access_token=DEMO-READER-PRICES&expires_in=3600
+  Lecteur, prix masqués      ${BASE}/admin/#access_token=DEMO-READER&expires_in=3600
   Compte non administrateur ${BASE}/admin/#access_token=DEMO-OTHER&expires_in=3600
   Écran de connexion        ${BASE}/admin/
 Ctrl+C pour arrêter.`);

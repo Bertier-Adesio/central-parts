@@ -37,7 +37,7 @@ delete from app.price_rules where category in ('broker', 'surplus');
 
 set role service_role;
 do $$
-declare s jsonb; o jsonb; r jsonb; t0 timestamptz := '2026-11-10 08:00+00';
+declare s jsonb; o jsonb; r jsonb; t0 timestamptz := date_trunc('day', now(), 'UTC') + interval '8 hours';
 begin
   -- Inscription par le vendeur (/depot/) : brokers et surplus approuvés seulement.
   s := public.supplier_sourcing('oVS1');
@@ -95,7 +95,7 @@ end $$;
 
 -- Tâche planifiée : rappel à 36 h, échéance de 48 h.
 do $$
-declare t jsonb; v_id text := (select v from tests.vars where k = 'src'); t0 timestamptz := '2026-11-10 08:00+00';
+declare t jsonb; v_id text := (select v from tests.vars where k = 'src'); t0 timestamptz := date_trunc('day', now(), 'UTC') + interval '8 hours';
 begin
   t := public.sourcing_tick(t0 + interval '39 hours');
   perform tests.eq('rappel à 36 h : VS5 seulement (sans réponse)', (select string_agg(x->>'seller_id', ',') from jsonb_array_elements(t->'reminders') x), 'VS5');
@@ -112,7 +112,7 @@ end $$;
 
 -- Page de l'acheteur : offres anonymes, prix tout compris ; prolongation ; commande.
 do $$
-declare s jsonb; a jsonb; tok text := (select v from tests.vars where k = 'tok'); t0 timestamptz := '2026-11-10 08:00+00';
+declare s jsonb; a jsonb; tok text := (select v from tests.vars where k = 'tok'); t0 timestamptz := date_trunc('day', now(), 'UTC') + interval '8 hours';
 begin
   s := public.sourcing_status(tok);
   perform tests.eq('acheteur : ouverte, 3 vendeurs consultés, 2 offres avec prix (sans marge : non montrée)',
@@ -148,7 +148,7 @@ end $$;
 
 -- Arrêt par une commande ; clôture à l'échéance ; volontaires sans réponse « clos » (hors note).
 do $$
-declare r jsonb; o jsonb; a jsonb; t jsonb; t1 timestamptz := '2026-11-20 08:00+00'; v_off text;
+declare r jsonb; o jsonb; a jsonb; t jsonb; t1 timestamptz := date_trunc('day', now(), 'UTC') + interval '10 days 8 hours'; v_off text;
 begin
   r := public.create_sourcing_request('10.9.8.2', '{"mpn": "VOLTEST2", "qty": 50, "company": "A (fictif)", "contact": "B", "email": "a@exemple.test", "country": "US"}');
   perform public.sourcing_set_payment_ref(r->>'id', 'BRQ_VOL_2'); perform public.sourcing_mark_paid('BRQ_VOL_2');
