@@ -266,6 +266,12 @@ Administrateur = utilisateur Supabase Auth rattaché à l'organisation Central.P
 3. **Lien de retour** : Authentication > URL Configuration > Redirect URLs, ajouter `https://central.parts/admin/`.
 4. **Fonction** : `tools/deploy-functions.sh admin` (ou automatiquement à la fusion). Elle utilise les secrets déjà définis (`WECHAT_APPID`, `WECHAT_SECRET`) pour prévenir le fournisseur, comme le robot.
 5. **Retirer un administrateur** : `delete from public.members where user_id = (select id from auth.users where email = '<adresse>');`.
+6. **Lecteur (lecture seule, ADR 0036)** : migration `20261228000045_lecteur_back_office.sql`, puis fonction `admin` déployée, puis seulement le compte. Même création dans Authentication > Users qu'au point 2, sans l'ajouter à `members` :
+   ```sql
+   insert into public.back_office_readers (user_id, display_name, see_prices)
+   values ((select id from auth.users where email = '<adresse>'), '<nom>', false);
+   ```
+   `see_prices` : `true` pour montrer aussi les prix nets, les prix acheteurs et les marges. Retirer l'accès : `delete from public.back_office_readers where user_id = (select id from auth.users where email = '<adresse>');`.
 
 Démonstration locale sans Supabase : `node tools/demo-admin.mjs`, puis ouvrir l'adresse affichée.
 

@@ -2,10 +2,11 @@
 // Déployée sans vérification de jeton par la passerelle (--no-verify-jwt), pour que la demande de lien de connexion
 // passe ; toutes les autres routes exigent le jeton Supabase Auth de l'administrateur, contrôlé ici (getUser) puis
 // par la base : chaque fonction SQL admin_* est appelée AVEC ce jeton et refuse quiconque n'est pas membre de
-// l'organisation Central.Parts (app.is_ops). La clé de service ne sert qu'à prévenir le fournisseur dans WeChat.
+// l'organisation Central.Parts (app.is_ops). Un lecteur (ADR 0036) n'a que les lectures, filtrées par la base ; tout
+// POST lui est refusé ici avant la moindre action. La clé de service ne sert qu'à prévenir le fournisseur dans WeChat.
 //
 //   POST /admin/login     {email}           → envoie un lien de connexion (réponse identique que l'adresse existe ou non)
-//   GET  /admin/me                          → administrateur connecté
+//   GET  /admin/me                          → utilisateur connecté et rôle : admin, ou reader (lecture seule, ADR 0036)
 //   GET  /admin/suppliers?status=pending    → fournisseurs (pending, validated, rejected ; vide : tous) et compteurs
 //   GET  /admin/supplier?org=ORG-0107       → fiche, contacts, stock, journal des décisions
 //   POST /admin/approve   {org, spot?}      → approuve (même fonction que « approve ORG-… [broker|surplus] » du robot) ;
@@ -162,6 +163,14 @@ Deno.serve(async (req) => {
       return r.res || json(r.data);
     };
     const q = (k: string) => url.searchParams.get(k) || null;
+
+    // Lecture seule (ADR 0036) : seul un administrateur confirmé par la base passe au-delà d'un GET. Contrôle fait ici
+    // pour toutes les écritures, car certaines (demande de pièce, dépôt d'un logo) ne passent que par une lecture SQL.
+    if (req.method !== 'GET') {
+      const me = await call('admin_me');
+      if (me.res) return me.res;
+      if (me.data?.role !== 'admin') return json({ error: 'read_only' }, 403);
+    }
 
     if (req.method === 'GET') {
       if (path === '/me') return send('admin_me');
